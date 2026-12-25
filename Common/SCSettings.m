@@ -46,11 +46,15 @@ NSString* const SETTINGS_FILE_DIR = @"/usr/local/etc/";
         
         _settingsDict = nil;
         
+#if !TESTING
+        // unit tests stay isolated from any SelfControl app or daemon running on the same Mac,
+        // so they neither listen for nor send (see setValue:forKey:stopPropagation:) setting changes
         [[NSDistributedNotificationCenter defaultCenter] addObserver: self
                                                             selector: @selector(onSettingChanged:)
                                                                 name: @"org.eyebeam.SelfControl.SCSettingsValueChanged"
                                                               object: nil
                                                   suspensionBehavior: NSNotificationSuspensionBehaviorDeliverImmediately];
+#endif
     }
     return self;
 }
@@ -110,6 +114,10 @@ NSString* const SETTINGS_FILE_DIR = @"/usr/local/etc/";
             self->_settingsDict = [NSMutableDictionary dictionaryWithContentsOfFile: SCSettings.securedSettingsFilePath];
             
             BOOL isTest = [[NSUserDefaults standardUserDefaults] boolForKey: @"isTest"];
+#if TESTING
+            // unit tests never start from this Mac's real settings (which may hold a running block)
+            isTest = YES;
+#endif
             if (isTest) NSLog(@"Ignoring settings on disk because we're unit-testing");
             
             // if we don't have a settings dictionary on disk yet,
@@ -164,6 +172,11 @@ NSString* const SETTINGS_FILE_DIR = @"/usr/local/etc/";
         [self initializeSettingsDict];
         return;
     }
+
+#if TESTING
+    // unit tests never read this Mac's real settings
+    return;
+#endif
 
     @synchronized (self) {
         NSDictionary* settingsFromDisk = [NSDictionary dictionaryWithContentsOfFile: SCSettings.securedSettingsFilePath];
@@ -390,6 +403,10 @@ NSString* const SETTINGS_FILE_DIR = @"/usr/local/etc/";
     // notify other instances (presumably in other processes)
     // stopPropagation is a flag that stops one setting change from bouncing back and forth for ages
     // between two processes. It indicates that the change started in another process
+#if TESTING
+    // unit tests must not push their made-up values to a real app or daemon on this Mac
+    stopPropagation = YES;
+#endif
     if (!stopPropagation) {
         [[NSDistributedNotificationCenter defaultCenter] postNotificationName: @"org.eyebeam.SelfControl.SCSettingsValueChanged"
                                                                        object: self.description
